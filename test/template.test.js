@@ -129,3 +129,14 @@ test('diagrams zoom by pinch / Ctrl+scroll without trapping page scroll', () => 
   assert.match(TEMPLATE, /if \(!\(e\.ctrlKey \|\| e\.metaKey \|\| expanded\)\) return;/);
   assert.match(TEMPLATE, /addEventListener\('gesturechange'/, 'Safari pinch handler missing');
 });
+
+test('editing instructions live in a toggleable help popover, not inline text', () => {
+  assert.doesNotMatch(TEMPLATE, /class="hint"|class="edit-hint"/, 'inline hint blocks should be gone');
+  for (const key of ['summary', 'openQuestions']) {
+    assert.match(TEMPLATE, new RegExp(`class="help-btn" data-help="${key}"`), `${key} needs a help button`);
+  }
+  assert.match(TEMPLATE, /class="help-btn" data-help="\$\{isTable \? 'table'/, 'diagram cards need a help button');
+  assert.match(TEMPLATE, /const HELP_CONTENT = \{/, 'help content map missing');
+  assert.match(TEMPLATE, /<ul>\$\{content\.items\.map/, 'help panel should render its items as a bulleted list');
+  assert.match(TEMPLATE, /document\.addEventListener\('pointerdown',[\s\S]{0,200}closeHelp\(\)/, 'clicking outside should close the panel');
+});

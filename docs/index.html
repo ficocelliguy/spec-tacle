@@ -216,7 +216,6 @@
     border: 1px dashed var(--line);
   }
   section.summary .add-bullet:hover { color: var(--accent); border-color: var(--accent); background: transparent; }
-  section.summary .edit-hint { font-size: 11px; color: var(--ink-dim); margin-top: 8px; font-style: italic; }
   section.summary.open-questions {
     margin-top: 8px;
     background: var(--panel);
@@ -953,14 +952,52 @@
     font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--bg); color: var(--ink);
   }
 
-  .hint {
-    font-size: 11.5px;
-    font-style: italic;
+  /* "?" button beside each section title. Opens the shared help popover
+     listing what you can do in that section. */
+  .help-btn {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
     color: var(--ink-dim);
-    padding: 8px 20px 12px 28px;
-    background: var(--bg);
-    border-top: 1px dashed var(--line);
+    background: transparent;
+    border: 1px solid var(--line);
+    flex-shrink: 0;
+    align-self: center;
+  }
+  .help-btn:hover, .help-btn[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+  /* Floating help panel. Positioned via JS in fixed coords under its button;
+     z-index sits above the expanded card (24) and header tips (30) but below
+     the spec drawer (40). */
+  #help-popover {
+    position: fixed;
+    z-index: 35;
+    box-sizing: border-box;
+    width: min(420px, calc(100vw - 32px));
+    overflow-y: auto;
+    padding: 12px 16px 12px 14px;
+    background: var(--panel);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+    font-size: 12.5px;
     line-height: 1.5;
+  }
+  #help-popover[hidden] { display: none; }
+  #help-popover h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+  #help-popover ul { margin: 0; padding-left: 18px; }
+  #help-popover li { margin: 4px 0; }
+  #help-popover kbd {
+    font: 11px "SF Mono", Menlo, Consolas, monospace;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: var(--bg);
   }
 
   .diff-view { padding: 12px 16px; border-top: 1px solid var(--line); background: var(--bg); font: 12px/1.5 "SF Mono", Menlo, Consolas, monospace; }
@@ -1734,6 +1771,7 @@
     <div class="summary-heading">
       <h1 id="doc-title"></h1>
       <span class="section-label">Technical summary</span>
+      <button type="button" class="help-btn" data-help="summary" aria-label="How to edit the summary" aria-expanded="false" title="How to edit the summary">?</button>
       <span class="subtitle" id="doc-subtitle"></span>
       <button type="button" class="jump-to-spec" ${viewInSpecAttr(summaryRefs.what, 'summary:what')} title="Open the spec drawer and jump to the section of the spec this summary was drawn from">View in spec</button>
     </div>
@@ -1755,7 +1793,6 @@
       <button type="button" class="add-bullet" data-target="rules" title="Add a new bullet to the Rules list">+ Add bullet</button>
       ${specRefsHtml(summaryRefs.rules)}
     </div>
-    <div class="edit-hint">Double-click a bullet to edit. Wrap key terms in **double asterisks** to bold them. Enter commits, Esc cancels, empty commit removes the bullet.</div>
   `;
   document.getElementById('app').appendChild(summarySection);
   document.getElementById('doc-title').textContent = data.title || 'Spec-tacle';
@@ -1970,9 +2007,135 @@
   });
 
 
-  const HINT_MERMAID = 'Hover a node or arrow to see a description tooltip; click the tooltip to edit it. Click a node to select it, then Delete/Backspace to remove it (and its edges). Drag a node to reposition; arrows and labels follow. Hover a node for its four side dots and shape and color picker (◇); right-click a node opens the same picker. Drag a side dot to another node to create a new arrow, or into empty space to spawn a new node in edit mode. Hover an arrow for its handles: drag the blue circle (or the label itself) to bend, drag the green/orange endpoints to reconnect. Double-click a node, edge label, caption, detail, or bullet to edit its text inline — the cursor lands where you clicked, so triple-click when you want to replace everything. Double-click an unlabeled arrow to add a new label. Click the "Add notes…" area below to jot general thoughts about this diagram. Wrap key terms in double asterisks to bold them. Ctrl/⌘+Z undoes the last edit. Pinch, or hold Ctrl/⌘ and scroll, to zoom in on the diagram (in Full screen a plain scroll zooms); drag the background to pan while zoomed, and use the − 100% + buttons in the corner to step or reset.';
-  const HINT_TEXT = 'Double-click any text in the diagram (an actor, a message, a note, a title, a chart label) to edit it in place. Enter commits, Esc cancels. Renaming an actor renames it on every message it sends or receives. To add, remove, or reorder steps, or to change a chart\'s numbers, open the Source pane on the right, edit the source, and click Re-render. Double-click the caption, detail, or a bullet to edit its text. Click the "Add notes…" area below to jot general thoughts about this diagram. Ctrl/⌘+Z undoes the last edit. Pinch, or hold Ctrl/⌘ and scroll, to zoom in on the diagram (in Full screen a plain scroll zooms); drag the background to pan while zoomed, and use the − 100% + buttons in the corner to step or reset.';
-  const HINT_TABLE = 'Double-click a header or cell to edit it in place; the cursor lands where you clicked, triple-click to select the whole cell. Enter commits, Esc cancels. Wrap key terms in double asterisks to bold them. To add or remove columns or rows, open the Source pane on the right and edit the markdown table directly — the visualizer re-renders when you re-render. Caption, detail, and notes all edit inline the same way. Ctrl/⌘+Z undoes the last edit.';
+  // Help panel content, one entry per section type. Items are trusted HTML
+  // (they're authored here, never from spec data).
+  const BOLD_TIP = 'Wrap key terms in <kbd>**double asterisks**</kbd> to bold them.';
+  const UNDO_TIP = '<kbd>Ctrl/⌘+Z</kbd> undoes the last edit.';
+  const NOTES_TIP = 'Click <b>Add notes…</b> below the diagram to jot general thoughts about it.';
+  const ZOOM_TIP = 'Pinch, or hold <kbd>Ctrl/⌘</kbd> and scroll, to zoom. In Full screen a plain scroll zooms.';
+  const PAN_TIP = 'Drag the background to pan while zoomed. The <b>− 100% +</b> buttons in the corner step or reset the zoom.';
+  const HINT_MERMAID = {
+    title: 'How to edit this diagram',
+    items: [
+      'Hover a node or arrow to see its description. Click the description to edit it.',
+      'Click a node to select it. <kbd>Delete</kbd> or <kbd>Backspace</kbd> removes it along with its arrows.',
+      'Drag a node to move it. Its arrows and labels follow.',
+      'Hover a node for its four side dots and the shape and color picker (◇). Right-click a node to open the same picker.',
+      'Drag a side dot onto another node to draw an arrow, or into empty space to create a new node.',
+      'Hover an arrow for its handles. Drag the blue circle (or the label) to bend it, and drag the green or orange endpoint to reconnect it.',
+      'Double-click a node, arrow label, caption, detail, or bullet to edit its text. The cursor lands where you clicked; triple-click to select everything.',
+      'Double-click an unlabeled arrow to add a label.',
+      NOTES_TIP,
+      BOLD_TIP,
+      UNDO_TIP,
+      ZOOM_TIP,
+      PAN_TIP,
+    ],
+  };
+  const HINT_TEXT = {
+    title: 'How to edit this diagram',
+    items: [
+      'Double-click any text in the diagram (an actor, message, note, title, or chart label) to edit it in place. <kbd>Enter</kbd> commits, <kbd>Esc</kbd> cancels.',
+      'Renaming an actor renames it on every message it sends or receives.',
+      'To add, remove, or reorder steps, or to change a chart\'s numbers, open the <b>Source</b> pane on the right, edit the source, and click <b>Re-render</b>.',
+      'Double-click the caption, detail, or a bullet to edit its text.',
+      NOTES_TIP,
+      UNDO_TIP,
+      ZOOM_TIP,
+      PAN_TIP,
+    ],
+  };
+  const HINT_TABLE = {
+    title: 'How to edit this table',
+    items: [
+      'Double-click a header or cell to edit it in place. The cursor lands where you clicked; triple-click to select the whole cell.',
+      '<kbd>Enter</kbd> commits, <kbd>Esc</kbd> cancels.',
+      'To add or remove columns or rows, open the <b>Source</b> pane on the right, edit the markdown table, and click <b>Re-render</b>.',
+      'The caption, detail, and notes edit inline the same way.',
+      BOLD_TIP,
+      UNDO_TIP,
+    ],
+  };
+  const listHint = (noun, addLabel) => ({
+    title: `How to edit ${noun === 'bullet' ? 'the summary' : 'open questions'}`,
+    items: [
+      `Double-click a ${noun} to edit it. <kbd>Enter</kbd> commits, <kbd>Esc</kbd> cancels.`,
+      `Clear a ${noun}'s text and commit to remove it.`,
+      `Click <b>${addLabel}</b> to add a new one.`,
+      BOLD_TIP,
+      'Click <b>View in spec</b> or a <b>§</b> chip to jump to the source text in the spec.',
+    ],
+  });
+  const HELP_CONTENT = {
+    mermaid: HINT_MERMAID,
+    text: HINT_TEXT,
+    table: HINT_TABLE,
+    summary: listHint('bullet', '+ Add bullet'),
+    openQuestions: listHint('question', '+ Add question'),
+  };
+
+  // --- Help popover ---
+  // One shared floating panel. A "?" button toggles it; clicking anywhere
+  // outside it or pressing Esc closes it. It tracks its button on scroll so
+  // it stays anchored inside the full-screen card too.
+  const helpPopover = document.createElement('div');
+  helpPopover.id = 'help-popover';
+  helpPopover.setAttribute('role', 'dialog');
+  helpPopover.hidden = true;
+  document.body.appendChild(helpPopover);
+  let helpBtn = null;
+
+  function positionHelp() {
+    if (!helpBtn) return;
+    const r = helpBtn.getBoundingClientRect();
+    const w = helpPopover.offsetWidth;
+    const left = Math.max(16, Math.min(r.left, window.innerWidth - w - 16));
+    // Open below the button unless there's clearly more room above; either
+    // way cap the height to the space available so the list scrolls instead
+    // of running off screen.
+    const roomBelow = window.innerHeight - r.bottom - 24;
+    const roomAbove = r.top - 24;
+    const above = roomBelow < 240 && roomAbove > roomBelow;
+    helpPopover.style.maxHeight = Math.min(560, above ? roomAbove : roomBelow) + 'px';
+    const h = helpPopover.offsetHeight;
+    helpPopover.style.left = left + 'px';
+    helpPopover.style.top = (above ? r.top - h - 8 : r.bottom + 8) + 'px';
+  }
+  function openHelp(btn) {
+    const content = HELP_CONTENT[btn.dataset.help];
+    if (!content) return;
+    if (helpBtn) helpBtn.setAttribute('aria-expanded', 'false');
+    helpBtn = btn;
+    btn.setAttribute('aria-expanded', 'true');
+    helpPopover.setAttribute('aria-label', content.title);
+    helpPopover.innerHTML = `<h4>${escapeHtml(content.title)}</h4><ul>${content.items.map(i => `<li>${i}</li>`).join('')}</ul>`;
+    helpPopover.hidden = false;
+    positionHelp();
+  }
+  function closeHelp() {
+    if (!helpBtn) return false;
+    helpBtn.setAttribute('aria-expanded', 'false');
+    helpBtn = null;
+    helpPopover.hidden = true;
+    return true;
+  }
+  // Capture phase throughout: diagram canvases stop propagation on some
+  // pointer events, and an outside click there must still close the panel.
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.help-btn');
+    if (!btn) return;
+    if (btn === helpBtn) closeHelp(); else openHelp(btn);
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (!helpBtn || helpPopover.contains(e.target) || e.target.closest('.help-btn')) return;
+    closeHelp();
+  }, true);
+  // Esc closes the panel before the global handler can also leave full screen.
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && closeHelp()) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  window.addEventListener('scroll', positionHelp, true);
+  window.addEventListener('resize', positionHelp);
   const SOURCE_HINT_MERMAID = 'Show or hide the mermaid source for this diagram';
   const SOURCE_HINT_TABLE = 'Show or hide the raw markdown table source';
   const SOURCE_EDIT_HINT_MERMAID = 'Edit the mermaid source directly';
@@ -2051,6 +2214,7 @@
       <div class="diagram-header">
         <h3>${escapeHtml(diagram.title)}</h3>
         <span class="kind" title="Diagram type">${escapeHtml(kindLabel(diagram.kind))}</span>
+        <button type="button" class="help-btn" data-help="${isTable ? 'table' : (/^\s*(flowchart|graph|stateDiagram)/.test(diagram.source || '') ? 'mermaid' : 'text')}" aria-label="How to edit this ${isTable ? 'table' : 'diagram'}" aria-expanded="false" title="How to edit this ${isTable ? 'table' : 'diagram'}">?</button>
         <button type="button" class="jump-to-spec" ${viewInSpecAttr(diagram.specRefs, 'diagram:' + diagram.id)} title="Open the spec drawer and jump to the section of the spec this diagram was drawn from">View in spec</button>
         <button type="button" class="jump-to-spec expand-diagram" data-expand-idx="${idx}" aria-pressed="false" title="Expand this diagram to fill the screen (Esc to exit)">Full screen</button>
       </div>
@@ -2059,7 +2223,6 @@
       <details class="diagram-detail" open>
         <summary title="Show or hide the longer description of this diagram">About the ${escapeHtml(diagram.title)}</summary>
         <div class="detail-content" data-detail-idx="${idx}" title="Double-click to edit the detail text. Use dash-space for bullets and two-space indent for nested bullets. Wrap key terms in **double asterisks** to bold.">${mdRich(diagram.detail || '')}</div>
-        <div class="hint">${isTable ? HINT_TABLE : (/^\s*(flowchart|graph|stateDiagram)/.test(diagram.source || '') ? HINT_MERMAID : HINT_TEXT)}</div>
       </details>
       <div class="diagram-body" data-body-idx="${idx}">
         <div class="diagram-canvas" data-canvas-idx="${idx}"></div>
@@ -2097,6 +2260,7 @@
       <div class="summary-heading">
         <h2>Open questions</h2>
         <span class="section-label">Unresolved</span>
+        <button type="button" class="help-btn" data-help="openQuestions" aria-label="How to edit open questions" aria-expanded="false" title="How to edit open questions">?</button>
         <button type="button" class="jump-to-spec" ${viewInSpecAttr(summaryRefs.openQuestions, sectionMap.summaryOpenQuestions)} title="Open the spec drawer and jump to Open questions in the source file">View in spec</button>
       </div>
       <div class="block">
@@ -2104,7 +2268,6 @@
         <button type="button" class="add-bullet" data-target="openQuestions" title="Add a new open question">+ Add question</button>
       ${specRefsHtml(summaryRefs.openQuestions)}
       </div>
-      <div class="edit-hint">Double-click a question to edit. Wrap key terms in **double asterisks** to bold them. Enter commits, Esc cancels, empty commit removes the bullet.</div>
     `;
     document.getElementById('app').appendChild(openQuestionsSection);
     openQuestionsUl = document.getElementById('summary-open-questions-list');
